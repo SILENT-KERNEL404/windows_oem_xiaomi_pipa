@@ -1,0 +1,8 @@
+/.vs
+*.user
+*.suo
+*.log
+x64/
+ARM64/
+Debug/
+Release/
