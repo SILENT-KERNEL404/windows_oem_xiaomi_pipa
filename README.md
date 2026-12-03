@@ -1,6 +1,6 @@
 # Windows Driver Pack for Xiaomi Pad 6 (`pipa`)
 
-This repository contains Windows 11 ARM64 drivers and platform support files for the **Xiaomi Pad 6 (`pipa`, Snapdragon 870 / SM8250-AC)**, modeled after [Project-Aloha/windows_oem_xiaomi_nabu](https://github.com/Project-Aloha/windows_oem_xiaomi_nabu).
+This repository contains Windows 11 ARM64 drivers and platform support files for the **Xiaomi Pad 6 (`pipa`, Snapdragon 870 / SM8250-AC)**.
 
 All device drivers here are sourced from **[@nishant713](https://github.com/nishant713)**'s **[woa-pipa-v2](https://github.com/nishant713/woa-pipa-v2)** (**GPU drivers / `pipagpu` excluded**).
 
