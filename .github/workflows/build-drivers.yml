@@ -8,7 +8,7 @@ on:
         type: boolean
         default: false
       release_tag:
-        description: Optional release tag (leave empty to auto-generate)
+        description: Optional release tag (leave empty to auto-generate, e.g. v2612.22-r2)
         type: string
         required: false
       changelog:
@@ -28,6 +28,7 @@ on:
       - 'Platform/**/*.h'
       - 'Platform/**/*.inx'
       - 'Platform/**/*.vcxproj'
+      - 'definitions/**'
       - 'scripts/ci/**'
       - '.github/workflows/build-drivers.yml'
 
@@ -40,7 +41,7 @@ permissions:
 
 jobs:
   build:
-    name: Build and Sign ARM64 Drivers
+    name: Build and Sign Pipa OEM Drivers
     runs-on: windows-2022
     timeout-minutes: 60
     outputs:
@@ -91,7 +92,7 @@ jobs:
             -OutDistDir dist `
             @extraArgs
 
-      - name: Upload driver package and repo overlay artifacts
+      - name: Upload OEM driver package and repo overlay artifacts
         uses: actions/upload-artifact@v7
         with:
           name: pipa-drivers-build-${{ github.run_id }}-${{ github.run_attempt }}
@@ -102,9 +103,91 @@ jobs:
           if-no-files-found: error
           retention-days: 30
 
+  pack-full:
+    name: Assemble Full Nabu-Style Driver Pack
+    needs: [build]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    outputs:
+      pack_version: ${{ steps.pack.outputs.pack_version }}
+      full_pack_name: ${{ steps.pack.outputs.full_pack_name }}
+      full_pack_sha256: ${{ steps.pack.outputs.full_pack_sha256 }}
+      full_pack_size: ${{ steps.pack.outputs.full_pack_size }}
+      desktop_inf_count: ${{ steps.pack.outputs.desktop_inf_count }}
+      pe_inf_count: ${{ steps.pack.outputs.pe_inf_count }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Download compiled Pipa OEM driver archive
+        uses: actions/download-artifact@v7
+        with:
+          name: pipa-drivers-build-${{ github.run_id }}-${{ github.run_attempt }}
+          path: dist-build
+
+      - name: Install 7z if needed and unpack OEM archive
+        run: |
+          if ! command -v 7z >/dev/null 2>&1; then
+            sudo apt-get update -qq
+            sudo apt-get install -y p7zip-full
+          fi
+          rm -rf dist-pipa-unzipped
+          unzip -q dist-build/pipa-drivers-arm64.zip -d dist-pipa-unzipped
+
+      - name: Fetch QC8250 Kona BSP, ANYSOC, and DriverUpdater upstreams
+        run: |
+          rm -rf /tmp/bsp_deps
+          mkdir -p /tmp/bsp_deps
+          git clone --depth=1 https://github.com/WOA-Project/windows_silicon_qcom_kona.git /tmp/bsp_deps/kona
+
+          git clone --depth=1 --filter=blob:none --sparse \
+            https://github.com/Project-Aloha/windows_xiaomi_platforms.git /tmp/bsp_deps/platforms
+          git -C /tmp/bsp_deps/platforms sparse-checkout set \
+            components/ANYSOC/Hardware/HARDWARE.USB.FSA4480 \
+            components/ANYSOC/Support/Desktop/SUPPORT.DESKTOP.BASE \
+            components/ANYSOC/Support/Desktop/SUPPORT.DESKTOP.MOBILE_BRIDGE/Services/MobileBridgeUser \
+            components/ANYSOC/Support/Desktop/SUPPORT.DESKTOP.MOBILE_COMPONENTS \
+            apps/IPA/Frameworks \
+            tools/DriverUpdater/AMD64 \
+            tools/DriverUpdater/ARM64
+
+          git clone --depth=1 --filter=blob:none --sparse \
+            https://github.com/WOA-Project/SurfaceDuo-Drivers.git /tmp/bsp_deps/surfaceduo
+          git -C /tmp/bsp_deps/surfaceduo sparse-checkout set \
+            components/Devices/Kona/Setup/BypassNRO/BypassNRO
+
+      - name: Build & verify XiaomiPad6-Drivers Desktop 7z
+        id: pack
+        run: |
+          PACK_VER="$(date -u +%y%m.%d)-r${GITHUB_RUN_NUMBER}"
+          echo "pack_version=$PACK_VER" >> "$GITHUB_OUTPUT"
+          python3 scripts/ci/build_full_pack.py \
+            --repo-root . \
+            --pipa-zip-dir dist-pipa-unzipped \
+            --kona-dir /tmp/bsp_deps/kona \
+            --platforms-dir /tmp/bsp_deps/platforms \
+            --surfaceduo-dir /tmp/bsp_deps/surfaceduo \
+            --version "$PACK_VER" \
+            --out-dir dist-full
+
+          7z t "dist-full/XiaomiPad6-Drivers-v${PACK_VER}-Desktop.7z"
+          ls -lh dist-full/
+
+      - name: Upload Full Driver Pack artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: pipa-full-driver-pack-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            dist-full/*.7z
+            dist-full/*.7z.sha256
+          if-no-files-found: error
+          retention-days: 30
+
   publish:
-    name: Commit Signed Drivers and Publish Release
-    needs: build
+    name: Commit Signed Packages & Publish Release
+    needs: [build, pack-full]
+    if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-24.04
     permissions:
       contents: write
@@ -112,79 +195,114 @@ jobs:
       - uses: actions/checkout@v7
         with:
           ref: main
+          fetch-depth: 0
 
-      - name: Download build artifacts
-        uses: actions/download-artifact@v8
+      - name: Download build and full pack artifacts
+        uses: actions/download-artifact@v7
         with:
-          name: pipa-drivers-build-${{ github.run_id }}-${{ github.run_attempt }}
-          path: dist
+          path: ci-artifacts
 
-      - name: Verify zip integrity and checksum
-        working-directory: dist
+      - name: Commit compiled and signed OEM packages to main
         run: |
-          sha256sum --check pipa-drivers-arm64.zip.sha256
-          unzip -tq pipa-drivers-arm64.zip
+          BUILD_DIR="ci-artifacts/pipa-drivers-build-${{ github.run_id }}-${{ github.run_attempt }}"
+          tar -xf "$BUILD_DIR/repo-overlay.tar" -C .
 
-      - name: Commit signed driver packages to main
-        run: |
-          tar -xf dist/repo-overlay.tar
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add Drivers Platform Cert
-          if [[ -f UPSTREAM_SYNC.txt ]]; then
-            git add UPSTREAM_SYNC.txt
-          fi
-          if ! git diff --cached --quiet; then
+
+          git add -A Drivers/ Platform/ Cert/ UPSTREAM_SYNC.txt || git add -A Drivers/ Platform/ Cert/
+          if git diff --cached --quiet; then
+            echo "No repository file changes to commit."
+          else
             git commit -m "ci: build and sign ARM64 driver packages [skip ci]"
             git pull --rebase origin main
             git push origin HEAD:main
-          else
-            echo "No repository file changes to commit."
           fi
-          echo "TARGET_SHA=$(git rev-parse HEAD)" >> "$GITHUB_ENV"
 
-      - name: Publish GitHub Release
+      - name: Create GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
-          TAG: ${{ inputs.release_tag }}
-          CHANGELOG: ${{ inputs.changelog }}
-          CERT_THUMBPRINT: ${{ needs.build.outputs.thumbprint }}
+          INPUT_TAG: ${{ inputs.release_tag }}
+          INPUT_CHANGELOG: ${{ inputs.changelog }}
+          PACK_VERSION: ${{ needs.pack-full.outputs.pack_version }}
+          FULL_NAME: ${{ needs.pack-full.outputs.full_pack_name }}
+          FULL_SHA: ${{ needs.pack-full.outputs.full_pack_sha256 }}
+          FULL_SIZE: ${{ needs.pack-full.outputs.full_pack_size }}
+          DESKTOP_INFS: ${{ needs.pack-full.outputs.desktop_inf_count }}
+          PE_INFS: ${{ needs.pack-full.outputs.pe_inf_count }}
           DRIVER_VER: ${{ needs.build.outputs.driver_ver }}
-          ZIP_SHA256: ${{ needs.build.outputs.zip_sha256 }}
+          THUMBPRINT: ${{ needs.build.outputs.thumbprint }}
+          ZIP_SHA: ${{ needs.build.outputs.zip_sha256 }}
         run: |
-          tag="${TAG:-pipa-drivers-$(date -u +%Y%m%d)-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}}"
-          notes="$RUNNER_TEMP/release-notes.md"
-          repo_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY"
-          {
-            printf 'Prebuilt and test-signed Windows 11 ARM64 driver packages for **Xiaomi Pad 6 (`pipa`, SM8250-AC)** converted from [`nishant713/woa-pipa-v2`](https://github.com/nishant713/woa-pipa-v2).\n\n'
-            if [[ -n "$CHANGELOG" ]]; then
-              printf '## Changelog\n\n%s\n\n' "$CHANGELOG"
-            fi
-            cat << 'EOF'
-          ## Included Drivers & Components
+          BUILD_DIR="ci-artifacts/pipa-drivers-build-${{ github.run_id }}-${{ github.run_attempt }}"
+          FULL_DIR="ci-artifacts/pipa-full-driver-pack-${{ github.run_id }}-${{ github.run_attempt }}"
 
-          - `Drivers/Audio/pipa-audio` (`pipa-audio.sys`, `pipa-audio.inf`, `pipa-audio.cat`)
-          - `Drivers/Backlight/ktz8866` (`ktz8866.sys`, `ktz8866.inf`, `ktz8866.cat`)
-          - `Drivers/Battery/pipabatt` (`pipabatt.sys`, `pipabatt.inf`, `pipabatt.cat`)
-          - `Drivers/Bluetooth/pipabt` (`pipabt.sys`, `pipabt.inf`, `pipabt.cat`)
-          - `Drivers/Camera/pipacam` (`pipacam.sys`, `pipacam.inf`, `pipacam.cat`, plus `pipavcam.dll`, `pipavcam_setup.exe`, `pipacam_view.exe`, `vcamtest.exe`)
-          - `Drivers/Graphics/pipagpu` (`pipagpu.sys`)
-          - `Drivers/Power/pipapwr` (`pipapwr.sys`, `pipapwr.inf`, `pipapwr.cat`)
-          - `Drivers/Touch/nt36532spi` (`nt36532spi.sys`, `nt36532spi.inf`, `nt36532spi.cat`)
-          - `Platform/Drivers/SOC/PEP` (`qcpep.sys`, `qcpep8250.inf`, `qcpep.cat`)
-          - `Cert/` (`pipa_test_cert.cer`, `pipa_test_cert_ca.reg`, `install_cert.cmd`)
+          TAG="${INPUT_TAG:-v${PACK_VERSION}}"
+          NOTES_FILE="/tmp/release_notes.md"
+          TAG="$TAG" NOTES_FILE="$NOTES_FILE" python3 - <<'PY'
+          import os, textwrap
 
-          EOF
-            printf '## Verification & Signing\n\n'
-            printf -- '- **DriverVer:** `%s`\n' "$DRIVER_VER"
-            printf -- '- **Test Certificate Thumbprint (SHA-1):** `%s`\n' "$CERT_THUMBPRINT"
-            printf -- '- **`pipa-drivers-arm64.zip` SHA-256:** `%s`\n\n' "$ZIP_SHA256"
-            printf -- '> **Note:** Drivers are test-signed with a CI self-signed certificate (not WHQL production signed). Enable `bcdedit /set testsigning on` and install `Cert/pipa_test_cert.cer` (via `Cert/install_cert.cmd` online or `Cert/pipa_test_cert_ca.reg` for offline `OFFSW` registry hive injection) before loading.\n\n'
-            printf '[Source Commit](%s/commit/%s) · [Workflow Run](%s/actions/runs/%s)\n' "$repo_url" "$TARGET_SHA" "$repo_url" "$GITHUB_RUN_ID"
-          } > "$notes"
-          url=$(gh release create "$tag" dist/pipa-drivers-arm64.zip dist/pipa-drivers-arm64.zip.sha256 \
-            --target "$TARGET_SHA" \
-            --title "Xiaomi Pad 6 (pipa) ARM64 Drivers ($DRIVER_VER)" \
-            --notes-file "$notes")
-          printf 'Published release: [%s](%s)\n' "$tag" "$url" >> "$GITHUB_STEP_SUMMARY"
+          tag = os.environ["TAG"]
+          changelog = os.environ.get("INPUT_CHANGELOG") or (
+              "Built automatically from `SILENT-KERNEL404/windows_oem_xiaomi_pipa` + "
+              "`WOA-Project/windows_silicon_qcom_kona` + `Project-Aloha/windows_xiaomi_platforms`."
+          )
+          full_name = os.environ["FULL_NAME"]
+          full_sha = os.environ["FULL_SHA"]
+          full_size_mb = int(os.environ["FULL_SIZE"]) / (1024 * 1024)
+          desktop_infs = os.environ["DESKTOP_INFS"]
+          pe_infs = os.environ["PE_INFS"]
+          driver_ver = os.environ["DRIVER_VER"]
+          thumbprint = os.environ["THUMBPRINT"]
+          zip_sha = os.environ["ZIP_SHA"]
+
+          notes = textwrap.dedent(f"""\
+          ## Xiaomi Pad 6 (`pipa`) — Windows 11 ARM64 Full Driver Pack (`{tag}`)
+
+          {changelog}
+
+          ### Release Assets
+          | Asset | Contents | SHA-256 |
+          | --- | --- | --- |
+          | **`{full_name}`** ({full_size_mb:.1f} MiB) | **Full Nabu-style Driver Pack**: Qualcomm `QC8250` Kona SoC BSP + `ANYSOC` + custom `Pipa` OEM drivers + `DriverUpdater.exe` + `OfflineUpdater.cmd` + `OnlineUpdater.cmd` ({desktop_infs} Desktop INFs, {pe_infs} WinPE INFs) | `{full_sha}` |
+          | **`pipa-drivers-arm64.zip`** | Lightweight Pipa-only OEM drivers + `Cert/` + camera user-mode tools | `{zip_sha}` |
+
+          ### Build & Signing Info
+          - **`DriverVer`**: `{driver_ver}`
+          - **OEM Test-Signing Cert Thumbprint**: `{thumbprint}`
+          - **Qualcomm `QC8250` / `ANYSOC` Base Drivers**: Signed by upstream WOA / Windows On Andromeda PCA (`DesktopSignature` CA included in pack)
+          - **Pipa Custom OEM Drivers**: Test-signed in CI (`OfflineUpdater.cmd` automatically trusts/injects `Cert/pipa_test_cert_ca.reg`; `testsigning on` required on tablet BCD)
+
+          ### Installation (Offline via Mass Storage, like Nabu)
+          1. Extract **`{full_name}`** on your PC.
+          2. Boot Xiaomi Pad 6 into modded recovery Mass Storage (`adb shell msc`) and assign a drive letter to `WINPIPA`.
+          3. Run **`OfflineUpdater.cmd`** as Administrator.
+          4. Enable test signing on the ESP BCD before booting Windows:
+             ```cmd
+             bcdedit /store <ESP>:\\EFI\\Microsoft\\Boot\\BCD /set {{default}} testsigning on
+             bcdedit /store <ESP>:\\EFI\\Microsoft\\Boot\\BCD /set {{default}} nointegritychecks on
+             ```
+
+          > **Note on external proprietary firmware (not redistributed):** supply your own extracted `nt36532_csot.bin` / `nt36532_tianma.bin` (touch), `htbtfw20.tlv` / `htnv20.bin` (BT), and `adsp.*` / `aw88230_2113_pipa.bin` (audio) as described in [`SILENT-KERNEL404/Port-Windows-11-Xiaomi-Pad-6`](https://github.com/SILENT-KERNEL404/Port-Windows-11-Xiaomi-Pad-6).
+          """)
+          with open(os.environ["NOTES_FILE"], "w", encoding="utf-8") as fh:
+              fh.write(notes)
+          PY
+
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" \
+              "$FULL_DIR/${FULL_NAME}" \
+              "$FULL_DIR/${FULL_NAME}.sha256" \
+              "$BUILD_DIR/pipa-drivers-arm64.zip" \
+              "$BUILD_DIR/pipa-drivers-arm64.zip.sha256" \
+              --clobber
+            gh release edit "$TAG" --notes-file "$NOTES_FILE"
+          else
+            gh release create "$TAG" \
+              "$FULL_DIR/${FULL_NAME}" \
+              "$FULL_DIR/${FULL_NAME}.sha256" \
+              "$BUILD_DIR/pipa-drivers-arm64.zip" \
+              "$BUILD_DIR/pipa-drivers-arm64.zip.sha256" \
+              --title "Xiaomi Pad 6 Full Driver Pack (${TAG})" \
+              --notes-file "$NOTES_FILE"
+          fi
