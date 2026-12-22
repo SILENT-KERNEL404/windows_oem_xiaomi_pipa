@@ -1,0 +1,190 @@
+name: Build and Sign Xiaomi Pad 6 ARM64 Drivers
+
+on:
+  workflow_dispatch:
+    inputs:
+      sync_upstream:
+        description: Sync latest driver sources from nishant713/woa-pipa-v2 before building
+        type: boolean
+        default: false
+      release_tag:
+        description: Optional release tag (leave empty to auto-generate)
+        type: string
+        required: false
+      changelog:
+        description: Optional changelog note for the GitHub Release
+        type: string
+        required: false
+  push:
+    branches:
+      - main
+    paths:
+      - 'Drivers/**/*.c'
+      - 'Drivers/**/*.cpp'
+      - 'Drivers/**/*.h'
+      - 'Drivers/**/*.inx'
+      - 'Drivers/**/*.vcxproj'
+      - 'Platform/**/*.c'
+      - 'Platform/**/*.h'
+      - 'Platform/**/*.inx'
+      - 'Platform/**/*.vcxproj'
+      - 'scripts/ci/**'
+      - '.github/workflows/build-drivers.yml'
+
+concurrency:
+  group: build-drivers-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build and Sign ARM64 Drivers
+    runs-on: windows-2022
+    timeout-minutes: 60
+    outputs:
+      thumbprint: ${{ steps.build.outputs.thumbprint }}
+      driver_ver: ${{ steps.build.outputs.driver_ver }}
+      zip_sha256: ${{ steps.build.outputs.zip_sha256 }}
+      sync_upstream: ${{ steps.sync.outputs.ran }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Validate release tag input
+        if: inputs.release_tag != ''
+        shell: bash
+        env:
+          TAG: ${{ inputs.release_tag }}
+        run: |
+          if [[ ! "$TAG" =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ ]] || ! git check-ref-format "refs/tags/$TAG"; then
+            echo "::error::Invalid release_tag: $TAG"
+            exit 1
+          fi
+
+      - name: Setup MSBuild (Visual Studio 2022)
+        uses: microsoft/setup-msbuild@v3
+        with:
+          vs-version: '[17.0,18.0)'
+          msbuild-architecture: x64
+
+      - name: Sync latest upstream drivers from nishant713/woa-pipa-v2
+        id: sync
+        if: github.event_name == 'workflow_dispatch' && inputs.sync_upstream
+        shell: pwsh
+        run: |
+          python .\scripts\ci\sync_upstream.py --repo-root .
+          "ran=true" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+
+      - name: Build, catalog, and test-sign all ARM64 drivers
+        id: build
+        shell: pwsh
+        run: |
+          $extraArgs = @()
+          if ('${{ steps.sync.outputs.ran }}' -eq 'true') {
+            $extraArgs += '-IncludeAllSources'
+          }
+          & .\scripts\ci\build_drivers.ps1 `
+            -CertSubject "pipa-ci-$env:GITHUB_RUN_ID-$env:GITHUB_RUN_ATTEMPT" `
+            -OutDistDir dist `
+            @extraArgs
+
+      - name: Upload driver package and repo overlay artifacts
+        uses: actions/upload-artifact@v7
+        with:
+          name: pipa-drivers-build-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            dist/pipa-drivers-arm64.zip
+            dist/pipa-drivers-arm64.zip.sha256
+            dist/repo-overlay.tar
+          if-no-files-found: error
+          retention-days: 30
+
+  publish:
+    name: Commit Signed Drivers and Publish Release
+    needs: build
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: main
+
+      - name: Download build artifacts
+        uses: actions/download-artifact@v8
+        with:
+          name: pipa-drivers-build-${{ github.run_id }}-${{ github.run_attempt }}
+          path: dist
+
+      - name: Verify zip integrity and checksum
+        working-directory: dist
+        run: |
+          sha256sum --check pipa-drivers-arm64.zip.sha256
+          unzip -tq pipa-drivers-arm64.zip
+
+      - name: Commit signed driver packages to main
+        run: |
+          tar -xf dist/repo-overlay.tar
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add Drivers Platform Cert
+          if [[ -f UPSTREAM_SYNC.txt ]]; then
+            git add UPSTREAM_SYNC.txt
+          fi
+          if ! git diff --cached --quiet; then
+            git commit -m "ci: build and sign ARM64 driver packages [skip ci]"
+            git pull --rebase origin main
+            git push origin HEAD:main
+          else
+            echo "No repository file changes to commit."
+          fi
+          echo "TARGET_SHA=$(git rev-parse HEAD)" >> "$GITHUB_ENV"
+
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ inputs.release_tag }}
+          CHANGELOG: ${{ inputs.changelog }}
+          CERT_THUMBPRINT: ${{ needs.build.outputs.thumbprint }}
+          DRIVER_VER: ${{ needs.build.outputs.driver_ver }}
+          ZIP_SHA256: ${{ needs.build.outputs.zip_sha256 }}
+        run: |
+          tag="${TAG:-pipa-drivers-$(date -u +%Y%m%d)-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}}"
+          notes="$RUNNER_TEMP/release-notes.md"
+          repo_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY"
+          {
+            printf 'Prebuilt and test-signed Windows 11 ARM64 driver packages for **Xiaomi Pad 6 (`pipa`, SM8250-AC)** converted from [`nishant713/woa-pipa-v2`](https://github.com/nishant713/woa-pipa-v2).\n\n'
+            if [[ -n "$CHANGELOG" ]]; then
+              printf '## Changelog\n\n%s\n\n' "$CHANGELOG"
+            fi
+            cat << 'EOF'
+          ## Included Drivers & Components
+
+          - `Drivers/Audio/pipa-audio` (`pipa-audio.sys`, `pipa-audio.inf`, `pipa-audio.cat`)
+          - `Drivers/Backlight/ktz8866` (`ktz8866.sys`, `ktz8866.inf`, `ktz8866.cat`)
+          - `Drivers/Battery/pipabatt` (`pipabatt.sys`, `pipabatt.inf`, `pipabatt.cat`)
+          - `Drivers/Bluetooth/pipabt` (`pipabt.sys`, `pipabt.inf`, `pipabt.cat`)
+          - `Drivers/Camera/pipacam` (`pipacam.sys`, `pipacam.inf`, `pipacam.cat`, plus `pipavcam.dll`, `pipavcam_setup.exe`, `pipacam_view.exe`, `vcamtest.exe`)
+          - `Drivers/Graphics/pipagpu` (`pipagpu.sys`)
+          - `Drivers/Power/pipapwr` (`pipapwr.sys`, `pipapwr.inf`, `pipapwr.cat`)
+          - `Drivers/Touch/nt36532spi` (`nt36532spi.sys`, `nt36532spi.inf`, `nt36532spi.cat`)
+          - `Platform/Drivers/SOC/PEP` (`qcpep.sys`, `qcpep8250.inf`, `qcpep.cat`)
+          - `Cert/` (`pipa_test_cert.cer`, `pipa_test_cert_ca.reg`, `install_cert.cmd`)
+
+          EOF
+            printf '## Verification & Signing\n\n'
+            printf '- **DriverVer:** `%s`\n' "$DRIVER_VER"
+            printf '- **Test Certificate Thumbprint (SHA-1):** `%s`\n' "$CERT_THUMBPRINT"
+            printf '- **`pipa-drivers-arm64.zip` SHA-256:** `%s`\n\n' "$ZIP_SHA256"
+            printf '> **Note:** Drivers are test-signed with a CI self-signed certificate (not WHQL production signed). Enable `bcdedit /set testsigning on` and install `Cert/pipa_test_cert.cer` (via `Cert/install_cert.cmd` online or `Cert/pipa_test_cert_ca.reg` for offline `OFFSW` registry hive injection) before loading.\n\n'
+            printf '[Source Commit](%s/commit/%s) · [Workflow Run](%s/actions/runs/%s)\n' "$repo_url" "$TARGET_SHA" "$repo_url" "$GITHUB_RUN_ID"
+          } > "$notes"
+          url=$(gh release create "$tag" dist/pipa-drivers-arm64.zip dist/pipa-drivers-arm64.zip.sha256 \
+            --target "$TARGET_SHA" \
+            --title "Xiaomi Pad 6 (pipa) ARM64 Drivers ($DRIVER_VER)" \
+            --notes-file "$notes")
+          printf 'Published release: [%s](%s)\n' "$tag" "$url" >> "$GITHUB_STEP_SUMMARY"
