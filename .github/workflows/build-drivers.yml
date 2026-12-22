@@ -177,10 +177,10 @@ jobs:
 
           EOF
             printf '## Verification & Signing\n\n'
-            printf '- **DriverVer:** `%s`\n' "$DRIVER_VER"
-            printf '- **Test Certificate Thumbprint (SHA-1):** `%s`\n' "$CERT_THUMBPRINT"
-            printf '- **`pipa-drivers-arm64.zip` SHA-256:** `%s`\n\n' "$ZIP_SHA256"
-            printf '> **Note:** Drivers are test-signed with a CI self-signed certificate (not WHQL production signed). Enable `bcdedit /set testsigning on` and install `Cert/pipa_test_cert.cer` (via `Cert/install_cert.cmd` online or `Cert/pipa_test_cert_ca.reg` for offline `OFFSW` registry hive injection) before loading.\n\n'
+            printf -- '- **DriverVer:** `%s`\n' "$DRIVER_VER"
+            printf -- '- **Test Certificate Thumbprint (SHA-1):** `%s`\n' "$CERT_THUMBPRINT"
+            printf -- '- **`pipa-drivers-arm64.zip` SHA-256:** `%s`\n\n' "$ZIP_SHA256"
+            printf -- '> **Note:** Drivers are test-signed with a CI self-signed certificate (not WHQL production signed). Enable `bcdedit /set testsigning on` and install `Cert/pipa_test_cert.cer` (via `Cert/install_cert.cmd` online or `Cert/pipa_test_cert_ca.reg` for offline `OFFSW` registry hive injection) before loading.\n\n'
             printf '[Source Commit](%s/commit/%s) · [Workflow Run](%s/actions/runs/%s)\n' "$repo_url" "$TARGET_SHA" "$repo_url" "$GITHUB_RUN_ID"
           } > "$notes"
           url=$(gh release create "$tag" dist/pipa-drivers-arm64.zip dist/pipa-drivers-arm64.zip.sha256 \
