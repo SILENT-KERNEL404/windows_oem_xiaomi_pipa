@@ -1,0 +1,41 @@
+<FeatureManifest xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:xsd="http://www.w3.org/2001/XMLSchema" xmlns="http://schemas.microsoft.com/embedded/2004/10/ImageUpdate" Revision="1" SchemaVersion="1.3">
+    <Drivers>
+        <BaseDriverPackages>
+            <!-- Xiaomi Pad 6 (pipa) WinPE Essential Drivers -->
+            <DriverPackageFile Path="$(mspackageroot)\components\Devices\Pipa\Platform\Drivers\SOC\PEP" Name="qcpep8250.inf" ID="qcpep8250"/>
+            <DriverPackageFile Path="$(mspackageroot)\components\Devices\Pipa\Drivers\Backlight\ktz8866" Name="ktz8866.inf" ID="ktz8866"/>
+            <DriverPackageFile Path="$(mspackageroot)\components\Devices\Pipa\Drivers\Touch\nt36532spi" Name="nt36532spi.inf" ID="nt36532spi"/>
+
+            <!-- Qualcomm QC8250 (Kona / SM8250) WinPE Essential Base SoC Drivers -->
+            <DriverPackageFile Path="$(mspackageroot)\components\QC8250\Drivers\HALs\Timer" Name="HalExtQCTimer8250.inf" ID="HalExtQCTimer8250"/>
+            <DriverPackageFile Path="$(mspackageroot)\components\QC8250\Drivers\HALs\WatchDog" Name="HalExtQCWdogTimer8250.inf" ID="HalExtQCWdogTimer8250"/>
+            <DriverPackageFile Path="$(mspackageroot)\components\QC8250\Drivers\SOC\ACPI" Name="qcabd.inf" ID="qcabd"/>
+            <DriverPackageFile Path="$(mspackageroot)\components\QC8250\Drivers\SOC\Buses\GLINK" Name="qcglink8250.inf" ID="qcglink8250"/>
+            <DriverPackageFile Path="$(mspackageroot)\components\QC8250\Drivers\SOC\Buses\GPI" Name="qcgpi8250.inf" ID="qcgpi8250"/>
+            <DriverPackageFile Path="$(mspackageroot)\components\QC8250\Drivers\SOC\Diagnostic\QWPP" Name="qwpp8250.inf" ID="qwpp8250"/>
+            <DriverPackageFile Path="$(mspackageroot)\components\QC8250\Drivers\SOC\GPIO" Name="qcgpio8250.inf" ID="qcgpio8250"/>
+            <DriverPackageFile Path="$(mspackageroot)\components\QC8250\Drivers\SOC\I2C" Name="qci2c8250.inf" ID="qci2c8250"/>
+            <DriverPackageFile Path="$(mspackageroot)\components\QC8250\Drivers\SOC\IOMMU" Name="qciommu8250.inf" ID="qciommu8250"/>
+            <DriverPackageFile Path="$(mspackageroot)\components\QC8250\Drivers\SOC\PMIC\Apps" Name="qcpmicapps8250.inf" ID="qcpmicapps8250"/>
+            <DriverPackageFile Path="$(mspackageroot)\components\QC8250\Drivers\SOC\PMIC\Core" Name="qcpmic8250.inf" ID="qcpmic8250"/>
+            <DriverPackageFile Path="$(mspackageroot)\components\QC8250\Drivers\SOC\PMIC\Extension" Name="qcpmicext8250.inf" ID="qcpmicext8250"/>
+            <DriverPackageFile Path="$(mspackageroot)\components\QC8250\Drivers\SOC\PMIC\GLINK" Name="QcPmicGlink8250.inf" ID="QcPmicGlink8250"/>
+            <DriverPackageFile Path="$(mspackageroot)\components\QC8250\Drivers\SOC\PMIC\GPIO" Name="qcpmicgpio8250.inf" ID="qcpmicgpio8250"/>
+            <DriverPackageFile Path="$(mspackageroot)\components\QC8250\Drivers\SOC\PMIC\TypeCController" Name="qcpmictcc8250.inf" ID="qcpmictcc8250"/>
+            <DriverPackageFile Path="$(mspackageroot)\components\QC8250\Drivers\SOC\Provisioning" Name="QcSOCPartition.inf" ID="QcSOCPartition"/>
+            <DriverPackageFile Path="$(mspackageroot)\components\QC8250\Drivers\SOC\ResetPower\ResetProtectionEnabler" Name="qcrpen8250.inf" ID="qcrpen8250"/>
+            <DriverPackageFile Path="$(mspackageroot)\components\QC8250\Drivers\SOC\SPMI" Name="qcspmi8250.inf" ID="qcspmi8250"/>
+            <DriverPackageFile Path="$(mspackageroot)\components\QC8250\Drivers\SOC\System\BusAccessModule" Name="qckmbam8250.inf" ID="qckmbam8250"/>
+            <DriverPackageFile Path="$(mspackageroot)\components\QC8250\Drivers\SOC\System\CacheController" Name="qcsyscache8250.inf" ID="qcsyscache8250"/>
+            <DriverPackageFile Path="$(mspackageroot)\components\QC8250\Drivers\SOC\System\SCM" Name="qcscm8250.inf" ID="qcscm8250"/>
+            <DriverPackageFile Path="$(mspackageroot)\components\QC8250\Drivers\SOC\Transports" Name="QcTftpKmdf.inf" ID="QcTftpKmdf"/>
+            <DriverPackageFile Path="$(mspackageroot)\components\QC8250\Drivers\SOC\VoltageCurrentMonitoring" Name="qcadc8250.inf" ID="qcadc8250"/>
+            <DriverPackageFile Path="$(mspackageroot)\components\QC8250\Drivers\USB\TypeCPortManager" Name="qcusbctcpm8250.inf" ID="qcusbctcpm8250"/>
+            <DriverPackageFile Path="$(mspackageroot)\components\QC8250\Drivers\USB\UCSI" Name="qcusbcucsi8250.inf" ID="qcusbcucsi8250"/>
+        </BaseDriverPackages>
+    </Drivers>
+    <AppX>
+        <AppXPackages>
+        </AppXPackages>
+    </AppX>
+</FeatureManifest>

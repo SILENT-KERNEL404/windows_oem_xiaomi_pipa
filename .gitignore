@@ -4,5 +4,9 @@
 *.log
 x64/
 ARM64/
+!definitions/Desktop/ARM64/
+!definitions/Desktop/ARM64/**
 Debug/
 Release/
+__pycache__/
+*.pyc
