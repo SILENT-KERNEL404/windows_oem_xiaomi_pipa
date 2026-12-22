@@ -8,7 +8,7 @@ Class       = HIDClass
 ClassGuid   = {745a17a0-74d3-11d0-b6fe-00a0c90f57da}
 Provider    = %Mfg%
 CatalogFile = nt36532spi.cat
-DriverVer = 12/22/2026,26.1222.0412.38
+DriverVer = 12/22/2026,26.1222.0415.57
 PnpLockdown = 1
 
 [DestinationDirs]
