@@ -1120,20 +1120,26 @@ extern "C" BOOL WINAPI DllMain(HINSTANCE h, DWORD r, LPVOID p)
    return TRUE;
 }
 
-extern "C" __declspec(dllexport) HRESULT WINAPI DllGetClassObject(REFCLSID c, REFIID r, void **ppv)
+#ifdef __MINGW32__
+#define PIPA_VCAM_EXPORT __declspec(dllexport)
+#else
+#define PIPA_VCAM_EXPORT
+#endif
+
+extern "C" PIPA_VCAM_EXPORT HRESULT WINAPI DllGetClassObject(REFCLSID c, REFIID r, void **ppv)
 {
    if (c != CLSID_PipaVCam) return CLASS_E_CLASSNOTAVAILABLE;
    return g_factory.QueryInterface(r, ppv);
 }
 
-extern "C" __declspec(dllexport) HRESULT WINAPI DllCanUnloadNow(void)
+extern "C" PIPA_VCAM_EXPORT HRESULT WINAPI DllCanUnloadNow(void)
 {
    return g_dllRefs == 0 ? S_OK : S_FALSE;
 }
 
 static const wchar_t *kClsidKey = L"Software\\Classes\\CLSID\\{6E3B1C1A-7C1F-4B8C-9A51-50495041564D}";
 
-extern "C" __declspec(dllexport) HRESULT WINAPI DllRegisterServer(void)
+extern "C" PIPA_VCAM_EXPORT HRESULT WINAPI DllRegisterServer(void)
 {
    wchar_t path[MAX_PATH];
    GetModuleFileNameW(g_module, path, MAX_PATH);
@@ -1152,7 +1158,7 @@ extern "C" __declspec(dllexport) HRESULT WINAPI DllRegisterServer(void)
    return S_OK;
 }
 
-extern "C" __declspec(dllexport) HRESULT WINAPI DllUnregisterServer(void)
+extern "C" PIPA_VCAM_EXPORT HRESULT WINAPI DllUnregisterServer(void)
 {
    RegDeleteTreeW(HKEY_LOCAL_MACHINE, kClsidKey);
    return S_OK;

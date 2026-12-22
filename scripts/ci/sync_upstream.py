@@ -43,19 +43,33 @@ def patch_pipavcam(repo_root: pathlib.Path) -> None:
     if not vcam_cpp.exists():
         return
     text = vcam_cpp.read_text(encoding="utf-8")
-    if "__IMFMediaStream2_INTERFACE_DEFINED__" in text:
-        return
-    needle = (
-        'struct __declspec(uuid("C5BC37D6-75C7-46A1-A132-81B5F723C20F")) '
-        "IMFMediaStream2 : public IMFMediaStream {\n"
-        "   virtual HRESULT STDMETHODCALLTYPE SetStreamState(MF_STREAM_STATE value) = 0;\n"
-        "   virtual HRESULT STDMETHODCALLTYPE GetStreamState(MF_STREAM_STATE *value) = 0;\n"
-        "};"
-    )
-    if needle not in text:
-        raise RuntimeError(f"Expected IMFMediaStream2 block not found in {vcam_cpp}")
-    replacement = f"#ifndef __IMFMediaStream2_INTERFACE_DEFINED__\n{needle}\n#endif"
-    vcam_cpp.write_text(text.replace(needle, replacement, 1), encoding="utf-8")
+    if "__IMFMediaStream2_INTERFACE_DEFINED__" not in text:
+        needle = (
+            'struct __declspec(uuid("C5BC37D6-75C7-46A1-A132-81B5F723C20F")) '
+            "IMFMediaStream2 : public IMFMediaStream {\n"
+            "   virtual HRESULT STDMETHODCALLTYPE SetStreamState(MF_STREAM_STATE value) = 0;\n"
+            "   virtual HRESULT STDMETHODCALLTYPE GetStreamState(MF_STREAM_STATE *value) = 0;\n"
+            "};"
+        )
+        if needle not in text:
+            raise RuntimeError(f"Expected IMFMediaStream2 block not found in {vcam_cpp}")
+        text = text.replace(needle, f"#ifndef __IMFMediaStream2_INTERFACE_DEFINED__\n{needle}\n#endif", 1)
+
+    if "PIPA_VCAM_EXPORT" not in text:
+        export_decl = 'extern "C" __declspec(dllexport) HRESULT WINAPI DllGetClassObject'
+        if export_decl not in text:
+            raise RuntimeError(f"Expected DllGetClassObject export not found in {vcam_cpp}")
+        macro = (
+            "#ifdef __MINGW32__\n"
+            "#define PIPA_VCAM_EXPORT __declspec(dllexport)\n"
+            "#else\n"
+            "#define PIPA_VCAM_EXPORT\n"
+            "#endif\n\n"
+        )
+        text = text.replace(export_decl, macro + 'extern "C" PIPA_VCAM_EXPORT HRESULT WINAPI DllGetClassObject', 1)
+        text = text.replace('extern "C" __declspec(dllexport) HRESULT WINAPI ', 'extern "C" PIPA_VCAM_EXPORT HRESULT WINAPI ')
+
+    vcam_cpp.write_text(text, encoding="utf-8")
 
 
 def main() -> None:

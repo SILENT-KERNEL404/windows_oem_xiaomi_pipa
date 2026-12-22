@@ -296,7 +296,7 @@ pause
     Set-InfDriverVer -Path $dstPepInf
     New-SignedCatalog -DriverDir $pepBase -InfName 'qcpep8250.inf' -PayloadFiles @('qcpep.sys') -CatName 'qcpep.cat' -Thumbprint $thumbprint
 
-    Remove-Item (Join-Path $pepRepo 'ARM64'), (Join-Path $pepRepo 'qcpep8250\ARM64') -Recurse -Force -ErrorAction SilentlyContinue
+    Remove-Item (Join-Path $pepRepo 'ARM64'), (Join-Path $pepRepo 'qcpep8250\ARM64'), (Join-Path $pepRepo 'build') -Recurse -Force -ErrorAction SilentlyContinue
 
     # 3. Build pipa-audio using clang-cl + lld-link against WDK
     Write-Host "`n=== Building pipa-audio (Drivers/Audio/pipa-audio) ===" -ForegroundColor Cyan
@@ -403,7 +403,7 @@ pause
 @echo off
 call "$vsDevCmd" -arch=arm64 -host_arch=amd64 || exit /b 1
 pushd "$tmpObjDir" || exit /b 1
-cl /nologo /O2 /MD /EHsc /W3 /D_CRT_SECURE_NO_WARNINGS /LD "$camDir\vcam\pipavcam.cpp" /Fe:"$camDir\vcam\pipavcam.dll" /link /MACHINE:ARM64 ole32.lib mfplat.lib mf.lib mfuuid.lib advapi32.lib user32.lib || exit /b 1
+cl /nologo /O2 /MD /EHsc /W3 /D_CRT_SECURE_NO_WARNINGS /LD "$camDir\vcam\pipavcam.cpp" /Fe:"$camDir\vcam\pipavcam.dll" /link /MACHINE:ARM64 /IMPLIB:"$tmpObjDir\pipavcam.lib" /EXPORT:DllGetClassObject /EXPORT:DllCanUnloadNow /EXPORT:DllRegisterServer /EXPORT:DllUnregisterServer ole32.lib mfplat.lib mf.lib mfuuid.lib advapi32.lib user32.lib || exit /b 1
 cl /nologo /O2 /MD /EHsc /W3 /D_CRT_SECURE_NO_WARNINGS "$camDir\vcam\pipavcam_setup.cpp" /Fe:"$camDir\vcam\pipavcam_setup.exe" /link /SUBSYSTEM:WINDOWS /MACHINE:ARM64 ole32.lib mfplat.lib mfuuid.lib user32.lib || exit /b 1
 cl /nologo /O2 /MD /W3 /D_CRT_SECURE_NO_WARNINGS "$camDir\viewer\pipacam_view.c" /Fe:"$camDir\viewer\pipacam_view.exe" /link /SUBSYSTEM:WINDOWS /MACHINE:ARM64 user32.lib gdi32.lib shell32.lib ole32.lib || exit /b 1
 cl /nologo /O2 /MD /EHsc /W3 /D_CRT_SECURE_NO_WARNINGS "$camDir\tools\vcamtest.cpp" /Fe:"$camDir\tools\vcamtest.exe" /link /SUBSYSTEM:WINDOWS /MACHINE:ARM64 ole32.lib mfplat.lib mf.lib mfreadwrite.lib mfuuid.lib user32.lib || exit /b 1
