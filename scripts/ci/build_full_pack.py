@@ -280,8 +280,12 @@ def main() -> int:
         copy_dir_contents(src, stage / "tools/DriverUpdater" / arch)
 
     # 5. Copy XML definitions
-    shutil.copy2(xml_internal_src, stage / "definitions/Desktop/ARM64/Internal/pipa.xml")
-    shutil.copy2(xml_pe_src, stage / "definitions/Desktop/ARM64/PE/pipa.xml")
+    internal_dst = stage / "definitions/Desktop/ARM64/Internal/pipa.xml"
+    pe_dst = stage / "definitions/Desktop/ARM64/PE/pipa.xml"
+    internal_dst.parent.mkdir(parents=True, exist_ok=True)
+    pe_dst.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copy2(xml_internal_src, internal_dst)
+    shutil.copy2(xml_pe_src, pe_dst)
 
     # 6. Write OfflineUpdater.cmd and OnlineUpdater.cmd
     write_crlf(stage / "OfflineUpdater.cmd", OFFLINE_UPDATER_CMD)
