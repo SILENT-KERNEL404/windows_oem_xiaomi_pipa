@@ -7,7 +7,7 @@ Class       = Battery
 ClassGuid   = {72631e54-78a4-11d0-bcf7-00aa00b7b32a}
 Provider    = %Mfg%
 CatalogFile = pipabatt.cat
-DriverVer = 12/22/2026,26.1222.0415.57
+DriverVer = 12/23/2026,26.1223.0353.53
 PnpLockdown = 1
 
 [DestinationDirs]
