@@ -22,6 +22,7 @@
             <DriverPackageFile Path="$(mspackageroot)\components\Devices\Pipa\Drivers\Bluetooth\pipabt" Name="pipabt.inf" ID="pipabt"/>
             <DriverPackageFile Path="$(mspackageroot)\components\Devices\Pipa\Drivers\Audio\pipa-audio" Name="pipa-audio.inf" ID="pipa-audio"/>
             <DriverPackageFile Path="$(mspackageroot)\components\Devices\Pipa\Drivers\Camera\pipacam" Name="pipacam.inf" ID="pipacam"/>
+            <DriverPackageFile Path="$(mspackageroot)\components\Devices\Pipa\Drivers\Sensors\pipasensors" Name="dby-sensors.inf" ID="dby-sensors"/>
             <DriverPackageFile Path="$(mspackageroot)\components\Devices\Pipa\Setup\BypassNRO" Name="BypassNRO.inf" ID="BypassNRO"/>
 
             <!-- Qualcomm QC8250 (Kona / SM8250) Base SoC Drivers -->

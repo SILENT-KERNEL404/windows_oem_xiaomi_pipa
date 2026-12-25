@@ -21,9 +21,12 @@ This repository builds, signs, and packages Windows 11 ARM64 drivers for the **X
 | `Drivers/Backlight/ktz8866` | KTZ8866 backlight controller | `ACPI\PIPA8866` |
 | `Drivers/Battery/pipabatt` | PM8150B fuel gauge via SPMI | `PIPA\PM8150B_BATT` |
 | `Drivers/Bluetooth/pipabt` | QCA6390 Bluetooth UART probe | `ACPI\QCOM2571` |
-| `Drivers/Camera/pipacam` | Front camera (`hi846`) + `pipavcam.dll` virtual camera & viewer tools | `ROOT\PIPACAM`, `ACPI\PIPA_CAM` |
+| `Drivers/Camera/pipacam` | Front camera (`hi846`) + `pipavcam.dll` virtual camera (auto-rotation & idle-stop fix) & viewer tools | `ROOT\PIPACAM`, `ACPI\PIPA_CAM` |
+| `Drivers/Charging/pipachg` | PM8150B USB 5 V input current limit driver (up to 2 A) | `pipachg.sys` |
 | `Drivers/Graphics/pipagpu` | Boot-start GPU/MMU power/clock helper | `pipagpu.sys` |
+| `Drivers/Power/pipadvfs` | SM8250 EPSS CPU + L3 frequency governor & `dvfs_mode.cmd` | `pipadvfs.sys` |
 | `Drivers/Power/pipapwr` | QCA6390 radio power, UART6 BT HCI bus, audio/battery child enumerator | `ACPI\PIPA6390` |
+| `Drivers/Sensors/pipasensors` | SLPI + FastRPC + QMI HID sensors (auto-rotate, ambient light) | `ROOT\PIPASNS` (`dby-sensors.sys`, BSD-2-Clause-Patent) |
 | `Drivers/Touch/nt36532spi` | Novatek NT36532 GENI SPI touchscreen | `ACPI\QCOM250F` |
 | `Platform/Drivers/SOC/PEP` | Open-source SM8250 Power Engine Plugin (`qcpep8250`) | `ACPI\QCOM2519` |
 | `Cert` | Test-signing certificate (`pipa_test_cert.cer`), offline CA reg (`pipa_test_cert_ca.reg`), `install_cert.cmd` | Generated per CI build |

@@ -16,7 +16,10 @@ DRIVER_MAP = {
     "drivers/nt36532spi": "Drivers/Touch/nt36532spi",
     "drivers/pipabatt": "Drivers/Battery/pipabatt",
     "drivers/pipabt": "Drivers/Bluetooth/pipabt",
+    "drivers/pipachg": "Drivers/Charging/pipachg",
+    "drivers/pipadvfs": "Drivers/Power/pipadvfs",
     "drivers/pipapwr": "Drivers/Power/pipapwr",
+    "drivers/pipasensors": "Drivers/Sensors/pipasensors",
     "drivers/pipa-audio": "Drivers/Audio/pipa-audio",
     "drivers/pipacam": "Drivers/Camera/pipacam",
     "drivers/pipagpu": "Drivers/Graphics/pipagpu",
@@ -108,6 +111,13 @@ def main() -> None:
         audio_inx = audio_pkg / "pipa-audio.inx"
         if audio_inf.exists():
             shutil.move(str(audio_inf), str(audio_inx))
+
+        # Keep pipasensors template INF as .inx so built stamped INF stays separate
+        sensors_dir = repo_root / "Drivers/Sensors/pipasensors"
+        sensors_inf = sensors_dir / "dby-sensors.inf"
+        sensors_inx = sensors_dir / "dby-sensors.inx"
+        if sensors_inf.exists():
+            shutil.move(str(sensors_inf), str(sensors_inx))
 
         # Sync QualcommPEP
         pep_src = upstream / "pep/QualcommPEP"

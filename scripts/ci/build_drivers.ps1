@@ -392,6 +392,150 @@ pause
         Remove-Item $audioObjDir -Recurse -Force -ErrorAction SilentlyContinue
     }
 
+    # 3b. Build pipachg, pipadvfs, and pipasensors (dby-sensors) using clang-cl + lld-link against WDK
+    $clangBaseArgs = @(
+        '--target=aarch64-pc-windows-msvc',
+        '/nologo', '/c', '/kernel', '/O2', '/Oy-', '/GS-', '/Gy', '/Zp8', '/W3',
+        '-Wno-microsoft-anon-tag', '-Wno-pragma-pack', '-Wno-ignored-pragma-intrinsic',
+        '-Wno-unknown-pragmas', '-Wno-nonportable-include-path',
+        '-Wno-sizeof-array-div', '-Wno-deprecated-declarations', '-Wno-microsoft-cast',
+        '-Wno-unused-variable', '-Wno-unused-function',
+        '-fms-compatibility-version=19.40',
+        '/D_ARM64_', '/DARM64', '/D_WIN64', '/DSTD_CALL', '/DCONDITION_HANDLING=1',
+        '/DNT_INST=0', '/DWIN32=100', '/D_NT1X_=100', '/DWINNT=1',
+        '/D_WIN32_WINNT=0x0A00', '/DWINVER=0x0A00', '/DNTDDI_VERSION=0x0A000008',
+        '/DPOOL_NX_OPTIN=1', '/D_USE_DECLSPECS_FOR_SAL=0'
+    )
+    $kitIncShared = "$kitsRoot\Include\$wdkVer"
+    $kmLibShared = "$kitsRoot\Lib\$wdkVer\km\arm64"
+    $noCfgShared = Get-Item (Join-Path $kmLibShared 'no_cfg_support.lib') -ErrorAction SilentlyContinue
+    if (-not $noCfgShared) {
+        $noCfgShared = Get-ChildItem "$kitsRoot\Lib" -Recurse -Filter 'no_cfg_support.lib' -File -ErrorAction SilentlyContinue |
+            Where-Object { $_.FullName -match '\\km\\arm64\\' } | Select-Object -First 1
+    }
+    if (-not $noCfgShared) {
+        $noCfgShared = Get-ChildItem (Join-Path $vsPath 'VC\Tools\MSVC') -Recurse -Filter 'no_cfg_support.lib' -File -ErrorAction SilentlyContinue |
+            Where-Object { $_.FullName -match '\\arm64\\' } | Select-Object -First 1
+    }
+
+    foreach ($standalone in @(
+        @{ RelDir = 'Drivers\Charging\pipachg'; Src = 'pipachg.c'; Out = 'pipachg.sys' },
+        @{ RelDir = 'Drivers\Power\pipadvfs';   Src = 'pipadvfs.c'; Out = 'pipadvfs.sys' }
+    )) {
+        Write-Host "`n=== Building $($standalone.Out) ($($standalone.RelDir)) ===" -ForegroundColor Cyan
+        $sDir = Join-Path $RepoRoot $standalone.RelDir
+        $sObjDir = Join-Path ([IO.Path]::GetTempPath()) ("pipa_clang_obj_" + [guid]::NewGuid().ToString('N'))
+        New-Item -ItemType Directory -Path $sObjDir -Force | Out-Null
+        try {
+            $objFile = Join-Path $sObjDir 'drv.obj'
+            $cArgs = $clangBaseArgs + @(
+                '/imsvc', "$kitIncShared\km",
+                '/imsvc', "$kitIncShared\km\crt",
+                '/imsvc', "$kitIncShared\shared",
+                (Join-Path $sDir $standalone.Src),
+                "/Fo$objFile"
+            )
+            & $clangCl @cArgs
+            if ($LASTEXITCODE -ne 0) { throw "clang-cl failed for $($standalone.Src)" }
+
+            $outSys = Join-Path $sDir $standalone.Out
+            $lLibPaths = @("/libpath:$kmLibShared")
+            $lLibs = @('ntoskrnl.lib', 'hal.lib', 'ntstrsafe.lib', 'libcntpr.lib', 'bufferoverflowfastfailk.lib')
+            $lArgs = @(
+                '/nologo', '/driver', '/subsystem:native,10.00', '/entry:DriverEntry',
+                '/machine:arm64', '/nodefaultlib', '/incremental:no', '/release',
+                '/opt:ref', '/opt:icf', '/tsaware:no',
+                '/merge:.impcall=.rdata',
+                '/section:.text,ERP', '/section:.rdata,RP', '/section:.data,RWP', '/section:.pdata,RP'
+            )
+            if ($noCfgShared) {
+                $lLibPaths += "/libpath:$($noCfgShared.DirectoryName)"
+                $lLibs += 'no_cfg_support.lib'
+                $lArgs += '/include:_load_config_used'
+            }
+            $lArgs += $lLibPaths + @("/out:$outSys") + $lLibs + @($objFile)
+            & $lldLink @lArgs
+            if ($LASTEXITCODE -ne 0 -or -not (Test-Path $outSys)) {
+                throw "lld-link failed for $($standalone.Out)"
+            }
+            Invoke-SignFile -FilePath $outSys -Thumbprint $thumbprint
+        } finally {
+            Remove-Item $sObjDir -Recurse -Force -ErrorAction SilentlyContinue
+        }
+    }
+
+    Write-Host "`n=== Building pipasensors / dby-sensors (Drivers/Sensors/pipasensors) ===" -ForegroundColor Cyan
+    $snsDir = Join-Path $RepoRoot 'Drivers\Sensors\pipasensors'
+    $snsObjDir = Join-Path ([IO.Path]::GetTempPath()) ("pipa_sns_obj_" + [guid]::NewGuid().ToString('N'))
+    New-Item -ItemType Directory -Path $snsObjDir -Force | Out-Null
+    try {
+        $kmdfIncRoot = "$kitsRoot\Include\wdf\kmdf"
+        $kmdfLibRoot = "$kitsRoot\Lib\wdf\kmdf\arm64"
+        $kmdfVer = $null
+        if ((Test-Path "$kmdfIncRoot\1.15\wdf.h") -and (Test-Path "$kmdfLibRoot\1.15\wdfdriverentry.lib")) {
+            $kmdfVer = '1.15'
+        } else {
+            $kmdfVer = Get-ChildItem $kmdfIncRoot -Directory -ErrorAction SilentlyContinue | Where-Object {
+                (Test-Path (Join-Path $_.FullName 'wdf.h')) -and
+                (Test-Path "$kmdfLibRoot\$($_.Name)\wdfdriverentry.lib")
+            } | Sort-Object { [version]$_.Name } -Descending | Select-Object -First 1 -ExpandProperty Name
+        }
+        if (-not $kmdfVer) { throw "No KMDF ARM64 SDK found under $kmdfIncRoot / $kmdfLibRoot" }
+        $kmdfParts = $kmdfVer.Split('.')
+        $kmdfMajor = $kmdfParts[0]
+        $kmdfMinor = $kmdfParts[1]
+        Write-Host "Using KMDF $kmdfVer for dby-sensors"
+
+        $snsFlags = $clangBaseArgs + @(
+            "/DKMDF_VERSION_MAJOR=$kmdfMajor",
+            "/DKMDF_VERSION_MINOR=$kmdfMinor",
+            '/imsvc', "$kmdfIncRoot\$kmdfVer",
+            '/imsvc', "$kitIncShared\km",
+            '/imsvc', "$kitIncShared\km\crt",
+            '/imsvc', "$kitIncShared\shared",
+            "/I$snsDir"
+        )
+        $snsObjs = @()
+        foreach ($srcName in @('dby_sensors_main.c', 'dby_slpi.c', 'dby_fastrpc.c', 'dby_qmi_sns.c', 'dby_hid_sns.c', 'smc_raw.c')) {
+            $objPath = Join-Path $snsObjDir ([IO.Path]::GetFileNameWithoutExtension($srcName) + '.obj')
+            & $clangCl @snsFlags (Join-Path $snsDir $srcName) "/Fo$objPath"
+            if ($LASTEXITCODE -ne 0) { throw "clang-cl failed on $srcName" }
+            $snsObjs += $objPath
+        }
+
+        $snsSys = Join-Path $snsDir 'dby-sensors.sys'
+        $snsLibPaths = @("/libpath:$kmLibShared", "/libpath:$kmdfLibRoot\$kmdfVer")
+        $snsLibs = @('ntoskrnl.lib', 'hal.lib', 'wdfldr.lib', 'wdfdriverentry.lib', 'vhfkm.lib', 'ntstrsafe.lib', 'libcntpr.lib', 'bufferoverflowfastfailk.lib')
+        $snsLinkArgs = @(
+            '/nologo', '/driver', '/subsystem:native,10.00', '/entry:FxDriverEntry',
+            '/machine:arm64', '/nodefaultlib', '/incremental:no', '/release',
+            '/opt:ref', '/opt:icf', '/tsaware:no',
+            '/merge:.impcall=.rdata',
+            '/section:.text,ERP', '/section:.rdata,RP', '/section:.data,RWP', '/section:.pdata,RP'
+        )
+        if ($noCfgShared) {
+            $snsLibPaths += "/libpath:$($noCfgShared.DirectoryName)"
+            $snsLibs += 'no_cfg_support.lib'
+            $snsLinkArgs += '/include:_load_config_used'
+        }
+        $snsLinkArgs += $snsLibPaths + @("/out:$snsSys") + $snsLibs + $snsObjs
+        & $lldLink @snsLinkArgs
+        if ($LASTEXITCODE -ne 0 -or -not (Test-Path $snsSys)) {
+            throw "lld-link failed for dby-sensors.sys"
+        }
+
+        Invoke-SignFile -FilePath $snsSys -Thumbprint $thumbprint
+
+        $snsTemplate = Join-Path $snsDir 'dby-sensors.inx'
+        if (-not (Test-Path $snsTemplate)) { $snsTemplate = Join-Path $snsDir 'dby-sensors.inf' }
+        $snsInf = Join-Path $snsDir 'dby-sensors.inf'
+        Copy-Item $snsTemplate $snsInf -Force
+        Set-InfDriverVer -Path $snsInf
+        New-SignedCatalog -DriverDir $snsDir -InfName 'dby-sensors.inf' -PayloadFiles @('dby-sensors.sys') -CatName 'dby-sensors.cat' -Thumbprint $thumbprint
+    } finally {
+        Remove-Item $snsObjDir -Recurse -Force -ErrorAction SilentlyContinue
+    }
+
     # 4. Build and sign pipacam user-mode components (ARM64)
     Write-Host "`n=== Building pipacam user-mode binaries (ARM64) ===" -ForegroundColor Cyan
     $camDir = Join-Path $RepoRoot 'Drivers\Camera\pipacam'
@@ -441,6 +585,7 @@ popd
         'Drivers\Battery\pipabatt\pipabatt.cat',
         'Drivers\Bluetooth\pipabt\pipabt.sys',
         'Drivers\Bluetooth\pipabt\pipabt.cat',
+        'Drivers\Charging\pipachg\pipachg.sys',
         'Drivers\Camera\pipacam\pipacam.sys',
         'Drivers\Camera\pipacam\pipacam.cat',
         'Drivers\Camera\pipacam\vcam\pipavcam.dll',
@@ -448,8 +593,11 @@ popd
         'Drivers\Camera\pipacam\viewer\pipacam_view.exe',
         'Drivers\Camera\pipacam\tools\vcamtest.exe',
         'Drivers\Graphics\pipagpu\pipagpu.sys',
+        'Drivers\Power\pipadvfs\pipadvfs.sys',
         'Drivers\Power\pipapwr\pipapwr.sys',
         'Drivers\Power\pipapwr\pipapwr.cat',
+        'Drivers\Sensors\pipasensors\dby-sensors.sys',
+        'Drivers\Sensors\pipasensors\dby-sensors.cat',
         'Drivers\Touch\nt36532spi\nt36532spi.sys',
         'Drivers\Touch\nt36532spi\nt36532spi.cat',
         'Platform\Drivers\SOC\PEP\qcpep.sys',
@@ -463,6 +611,7 @@ popd
         'Drivers\Bluetooth\pipabt\pipabt.inf',
         'Drivers\Camera\pipacam\pipacam.inf',
         'Drivers\Power\pipapwr\pipapwr.inf',
+        'Drivers\Sensors\pipasensors\dby-sensors.inf',
         'Drivers\Touch\nt36532spi\nt36532spi.inf',
         'Platform\Drivers\SOC\PEP\qcpep8250.inf'
     )
@@ -500,6 +649,7 @@ popd
     $allPackageFiles = $signedOutputs + $infOutputs + @(
         'Drivers\Camera\pipacam\vcam\install_virtual_camera.cmd',
         'Drivers\Camera\pipacam\vcam\remove_virtual_camera.cmd',
+        'Drivers\Power\pipadvfs\dvfs_mode.cmd',
         'Cert\pipa_test_cert.cer',
         'Cert\pipa_test_cert_ca.reg',
         'Cert\install_cert.cmd'
