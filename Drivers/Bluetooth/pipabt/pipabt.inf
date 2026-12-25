@@ -7,7 +7,7 @@ Class       = System
 ClassGuid   = {4d36e97d-e325-11ce-bfc1-08002be10318}
 Provider    = %Mfg%
 CatalogFile = pipabt.cat
-DriverVer = 12/23/2026,26.1223.0353.53
+DriverVer = 12/25/2026,26.1225.0859.51
 PnpLockdown = 1
 
 [DestinationDirs]
